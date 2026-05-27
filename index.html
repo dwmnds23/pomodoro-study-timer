@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Focus — Pomodoro Study Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300;9..144,400;9..144,500;9..144,600;9..144,700&family=JetBrains+Mono:wght@300;400;500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0e0e10;
+    --bg-elev: #16161a;
+    --bg-elev-2: #1d1d22;
+    --border: #2a2a31;
+    --border-soft: #232328;
+    --text: #ececf0;
+    --text-dim: #9a9aa6;
+    --text-mute: #5e5e6b;
+    --accent: #ff9e3b;
+    --accent-dim: #b8732a;
+    --accent-glow: rgba(255, 158, 59, 0.15);
+    --success: #6ec38a;
+    --success-bg: rgba(110, 195, 138, 0.18);
+    --danger: #e25c5c;
+    --danger-bg: rgba(226, 92, 92, 0.18);
+    --break: #6fb3d2;
+    --break-glow: rgba(111, 179, 210, 0.15);
+    --font-display: 'Fraunces', Georgia, serif;
+    --font-body: 'Inter', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-body);
+    font-size: 15px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    background-image:
+      radial-gradient(circle at 20% 0%, rgba(255,158,59,0.04), transparent 50%),
+      radial-gradient(circle at 80% 100%, rgba(111,179,210,0.03), transparent 50%);
+    background-attachment: fixed;
+    min-height: 100vh;
+  }
+  .container { max-width: 1100px; margin: 0 auto; padding: 48px 32px 80px; }
+
+  header {
+    display: flex; justify-content: space-between; align-items: baseline;
+    margin-bottom: 56px; padding-bottom: 24px;
+    border-bottom: 1px solid var(--border-soft);
+  }
+  .brand {
+    font-family: var(--font-display); font-weight: 500; font-size: 28px;
+    letter-spacing: -0.02em; font-style: italic;
+  }
+  .brand .dot { color: var(--accent); }
+  .date-label {
+    font-family: var(--font-mono); font-size: 12px; color: var(--text-dim);
+    text-transform: uppercase; letter-spacing: 0.1em;
+  }
+
+  .grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 32px; }
+  @media (max-width: 880px) {
+    .grid { grid-template-columns: 1fr; }
+    .container { padding: 32px 20px 60px; }
+    header { margin-bottom: 36px; }
+  }
+
+  .card {
+    background: var(--bg-elev); border: 1px solid var(--border-soft);
+    border-radius: 16px; padding: 32px;
+  }
+  .card-title {
+    font-family: var(--font-display); font-size: 13px; font-weight: 500;
+    color: var(--text-dim); text-transform: uppercase;
+    letter-spacing: 0.15em; margin-bottom: 24px;
+  }
+
+  .timer-card {
+    display: flex; flex-direction: column; align-items: center; text-align: center;
+    padding: 48px 32px; position: relative; overflow: hidden;
+  }
+  .timer-card::before {
+    content: ''; position: absolute; top: -50%; left: 50%;
+    transform: translateX(-50%); width: 600px; height: 600px;
+    background: radial-gradient(circle, var(--accent-glow), transparent 60%);
+    opacity: 0; transition: opacity 0.6s ease; pointer-events: none;
+  }
+  .timer-card.running::before { opacity: 1; }
+  .timer-card.break-mode::before {
+    background: radial-gradient(circle, var(--break-glow), transparent 60%);
+    opacity: 1;
+  }
+
+  .phase-label {
+    font-family: var(--font-mono); font-size: 11px; text-transform: uppercase;
+    letter-spacing: 0.25em; color: var(--text-dim); margin-bottom: 12px;
+    position: relative; z-index: 1;
+  }
+  .phase-label .pulse {
+    display: inline-block; width: 6px; height: 6px; border-radius: 50%;
+    background: var(--accent); margin-right: 8px; vertical-align: middle;
+    animation: pulse 1.6s ease-in-out infinite;
+  }
+  .break-mode .phase-label .pulse { background: var(--break); }
+  .timer-card:not(.running) .phase-label .pulse { animation: none; opacity: 0.4; }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.45; }
+  }
+
+  .timer-display {
+    font-family: var(--font-mono);
+    font-size: clamp(72px, 14vw, 132px);
+    font-weight: 300; letter-spacing: -0.04em; line-height: 1;
+    margin: 8px 0 16px; color: var(--text);
+    font-variant-numeric: tabular-nums; position: relative; z-index: 1;
+  }
+  .break-mode .timer-display { color: var(--break); }
+  .timer-card.running:not(.break-mode) .timer-display { color: var(--accent); }
+
+  .session-counter {
+    font-family: var(--font-mono); font-size: 12px; color: var(--text-mute);
+    letter-spacing: 0.1em; margin-bottom: 32px; position: relative; z-index: 1;
+  }
+
+  .controls {
+    display: flex; gap: 12px; flex-wrap: wrap; justify-content: center;
+    position: relative; z-index: 1;
+  }
+  button {
+    font-family: var(--font-body); font-size: 14px; font-weight: 500;
+    padding: 12px 24px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--bg-elev-2); color: var(--text); cursor: pointer;
+    transition: all 0.18s ease; letter-spacing: 0.01em;
+  }
+  button:hover { border-color: var(--text-mute); background: #25252b; }
+  button:active { transform: scale(0.97); }
+  button.primary {
+    background: var(--accent); color: #1a1208; border-color: var(--accent);
+    font-weight: 600; padding: 12px 32px;
+  }
+  button.primary:hover { background: #ffae54; border-color: #ffae54; }
+  button.ghost { background: transparent; color: var(--text-dim); }
+  button.ghost:hover { color: var(--text); }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  button:disabled:hover { background: var(--bg-elev-2); border-color: var(--border); }
+
+  .settings {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px;
+  }
+  .field label {
+    display: block; font-family: var(--font-mono); font-size: 10px;
+    text-transform: uppercase; letter-spacing: 0.15em; color: var(--text-mute);
+    margin-bottom: 8px;
+  }
+  .field input {
+    width: 100%; background: var(--bg); border: 1px solid var(--border);
+    border-radius: 8px; padding: 10px 14px; color: var(--text);
+    font-family: var(--font-mono); font-size: 16px;
+    transition: border-color 0.15s;
+  }
+  .field input:focus { outline: none; border-color: var(--accent); }
+  .field .unit {
+    font-family: var(--font-mono); font-size: 11px; color: var(--text-mute);
+    margin-left: 6px;
+  }
+
+  .today-row {
+    display: flex; justify-content: space-between; align-items: baseline;
+    margin-bottom: 16px;
+  }
+  .today-time {
+    font-family: var(--font-display); font-size: 42px; font-weight: 400;
+    letter-spacing: -0.02em; line-height: 1;
+  }
+  .today-time .unit {
+    font-size: 16px; color: var(--text-dim); margin-left: 4px; font-weight: 300;
+  }
+  .goal-status {
+    font-family: var(--font-mono); font-size: 11px; text-transform: uppercase;
+    letter-spacing: 0.15em; padding: 6px 12px; border-radius: 999px;
+  }
+  .goal-status.achieved { background: var(--success-bg); color: var(--success); }
+  .goal-status.in-progress { background: rgba(255,158,59,0.12); color: var(--accent); }
+  .goal-status.no-goal { background: var(--bg-elev-2); color: var(--text-mute); }
+
+  .progress {
+    height: 6px; background: var(--bg-elev-2); border-radius: 999px;
+    overflow: hidden; margin: 12px 0 20px;
+  }
+  .progress-fill {
+    height: 100%;
+    background: linear-gradient(90deg, var(--accent-dim), var(--accent));
+    border-radius: 999px; transition: width 0.4s ease;
+  }
+  .progress-fill.achieved {
+    background: linear-gradient(90deg, #4d9968, var(--success));
+  }
+
+  .calendar-header {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 18px;
+  }
+  .month-label {
+    font-family: var(--font-display); font-size: 20px; font-weight: 500;
+    font-style: italic;
+  }
+  .nav-btn {
+    background: transparent; border: 1px solid var(--border);
+    color: var(--text-dim); width: 32px; height: 32px; padding: 0;
+    font-size: 14px; line-height: 1;
+  }
+  .calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+  .day-name {
+    font-family: var(--font-mono); font-size: 10px; text-align: center;
+    color: var(--text-mute); text-transform: uppercase;
+    letter-spacing: 0.1em; padding: 4px 0;
+  }
+  .day-cell {
+    aspect-ratio: 1; display: flex; align-items: center; justify-content: center;
+    border-radius: 8px; font-family: var(--font-mono); font-size: 13px;
+    background: var(--bg-elev-2); border: 1px solid transparent;
+    color: var(--text-dim); position: relative; cursor: default;
+    transition: transform 0.15s;
+  }
+  .day-cell.empty { background: transparent; }
+  .day-cell.has-data:hover { transform: scale(1.08); cursor: help; }
+  .day-cell.today { border-color: var(--text-mute); color: var(--text); }
+  .day-cell.achieved {
+    background: var(--success-bg); color: var(--success);
+    border-color: rgba(110,195,138,0.3);
+  }
+  .day-cell.failed {
+    background: var(--danger-bg); color: var(--danger);
+    border-color: rgba(226,92,92,0.3);
+  }
+  .day-cell.partial {
+    background: rgba(255,158,59,0.1); color: var(--accent);
+  }
+
+  .legend {
+    display: flex; flex-wrap: wrap; gap: 14px; margin-top: 18px;
+    padding-top: 16px; border-top: 1px solid var(--border-soft);
+    font-family: var(--font-mono); font-size: 10px; text-transform: uppercase;
+    letter-spacing: 0.1em; color: var(--text-mute);
+  }
+  .legend-item { display: flex; align-items: center; gap: 6px; }
+  .legend-dot { width: 10px; height: 10px; border-radius: 3px; }
+  .legend-dot.achieved { background: var(--success-bg); border: 1px solid rgba(110,195,138,0.3); }
+  .legend-dot.failed { background: var(--danger-bg); border: 1px solid rgba(226,92,92,0.3); }
+  .legend-dot.partial { background: rgba(255,158,59,0.1); border: 1px solid rgba(255,158,59,0.2); }
+
+  .footnote {
+    text-align: center; margin-top: 40px; font-size: 12px;
+    color: var(--text-mute); font-style: italic;
+    font-family: var(--font-display);
+  }
+  .footnote .kbd {
+    font-family: var(--font-mono); background: var(--bg-elev);
+    padding: 2px 6px; border-radius: 4px; border: 1px solid var(--border-soft);
+    font-style: normal; font-size: 11px; color: var(--text-dim);
+  }
+
+  .toast {
+    position: fixed; bottom: 24px; left: 50%;
+    transform: translateX(-50%) translateY(120%);
+    background: var(--bg-elev); border: 1px solid var(--border);
+    border-radius: 12px; padding: 16px 24px; font-size: 14px;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.4);
+    transition: transform 0.4s cubic-bezier(.2,.9,.3,1.2);
+    z-index: 100; max-width: 90%;
+  }
+  .toast.show { transform: translateX(-50%) translateY(0); }
+  .toast.session-end { border-color: var(--accent); }
+  .toast.break-end { border-color: var(--break); }
+
+  body.flash-session { animation: flashSession 1.4s ease 2; }
+  body.flash-break { animation: flashBreak 1.4s ease 2; }
+  @keyframes flashSession {
+    0%, 100% { background-color: var(--bg); }
+    50% { background-color: rgba(255, 158, 59, 0.12); }
+  }
+  @keyframes flashBreak {
+    0%, 100% { background-color: var(--bg); }
+    50% { background-color: rgba(111, 179, 210, 0.12); }
+  }
+
+  .helper {
+    font-size: 11px; color: var(--text-mute); margin-top: 8px;
+    font-style: italic; font-family: var(--font-display);
+  }
+
+  .stats-row {
+    display: grid; grid-template-columns: repeat(3, 1fr);
+    gap: 12px; margin-top: 20px;
+  }
+  .stat { background: var(--bg-elev-2); border-radius: 10px; padding: 14px; text-align: center; }
+  .stat-value {
+    font-family: var(--font-display); font-size: 22px; font-weight: 500;
+    color: var(--text);
+  }
+  .stat-label {
+    font-family: var(--font-mono); font-size: 9px; text-transform: uppercase;
+    letter-spacing: 0.15em; color: var(--text-mute); margin-top: 4px;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div class="brand">focus<span class="dot">.</span></div>
+    <div class="date-label" id="dateLabel">—</div>
+  </header>
+
+  <div class="grid">
+    <div>
+      <div class="card timer-card" id="timerCard">
+        <div class="phase-label" id="phaseLabel"><span class="pulse"></span>STUDY</div>
+        <div class="timer-display" id="timerDisplay">50:00</div>
+        <div class="session-counter" id="sessionCounter">Session #1</div>
+        <div class="controls">
+          <button class="primary" id="startBtn">Start</button>
+          <button id="pauseBtn" disabled>Pause</button>
+          <button id="restartBtn">Restart</button>
+          <button class="ghost" id="skipBtn">Skip phase</button>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top: 24px;">
+        <div class="card-title">Settings</div>
+        <div class="settings">
+          <div class="field">
+            <label>Study session</label>
+            <input type="number" id="studyMinutes" min="1" max="180" value="50">
+            <span class="unit">minutes</span>
+          </div>
+          <div class="field">
+            <label>Break</label>
+            <input type="number" id="breakMinutes" min="1" max="60" value="10">
+            <span class="unit">minutes</span>
+          </div>
+          <div class="field">
+            <label>Daily goal</label>
+            <input type="number" id="goalHours" min="0" max="24" step="0.5" value="6">
+            <span class="unit">hours</span>
+          </div>
+          <div class="field">
+            <label>Day starts at</label>
+            <input type="number" id="dayStartHour" min="0" max="23" value="6">
+            <span class="unit">:00</span>
+          </div>
+        </div>
+        <div class="helper">Η μέρα «αλλάζει» στις 06:00, ώστε νυχτερινό διάβασμα να μετράει στη σωστή μέρα.</div>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <div class="card-title">Today</div>
+        <div class="today-row">
+          <div><span class="today-time" id="todayTime">0h 0m</span></div>
+          <div class="goal-status no-goal" id="goalStatus">No goal</div>
+        </div>
+        <div class="progress">
+          <div class="progress-fill" id="progressFill" style="width: 0%"></div>
+        </div>
+        <div class="stats-row">
+          <div class="stat">
+            <div class="stat-value" id="statSessions">0</div>
+            <div class="stat-label">Sessions</div>
+          </div>
+          <div class="stat">
+            <div class="stat-value" id="statStreak">0</div>
+            <div class="stat-label">Streak</div>
+          </div>
+          <div class="stat">
+            <div class="stat-value" id="statWeek">0h</div>
+            <div class="stat-label">7-day total</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top: 24px;">
+        <div class="calendar-header">
+          <button class="nav-btn" id="prevMonth">‹</button>
+          <div class="month-label" id="monthLabel">—</div>
+          <button class="nav-btn" id="nextMonth">›</button>
+        </div>
+        <div class="calendar-grid" id="calendarGrid"></div>
+        <div class="legend">
+          <div class="legend-item"><div class="legend-dot achieved"></div>Goal hit</div>
+          <div class="legend-item"><div class="legend-dot failed"></div>Goal missed</div>
+          <div class="legend-item"><div class="legend-dot partial"></div>Studied (no goal)</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="footnote">Press <span class="kbd">Space</span> to start/pause · <span class="kbd">R</span> to restart</div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const STORAGE_KEY = 'focus_pomodoro_v1';
+
+const defaultState = {
+  settings: { studyMinutes: 50, breakMinutes: 10, goalHours: 6, dayStartHour: 6 },
+  history: {},
+  calendarMonth: null,
+};
+
+let state = loadState();
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return JSON.parse(JSON.stringify(defaultState));
+    const parsed = JSON.parse(raw);
+    return {
+      ...JSON.parse(JSON.stringify(defaultState)),
+      ...parsed,
+      settings: { ...defaultState.settings, ...(parsed.settings || {}) },
+      history: parsed.history || {},
+    };
+  } catch (e) {
+    console.error('Load failed', e);
+    return JSON.parse(JSON.stringify(defaultState));
+  }
+}
+
+function saveState() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      settings: state.settings,
+      history: state.history,
+    }));
+  } catch (e) { console.error('Save failed', e); }
+}
+
+function getLogicalDate(now = new Date()) {
+  const shifted = new Date(now.getTime() - state.settings.dayStartHour * 3600 * 1000);
+  const y = shifted.getFullYear();
+  const m = String(shifted.getMonth() + 1).padStart(2, '0');
+  const d = String(shifted.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function formatDateGreek(date) {
+  const months = ['Ιανουαρίου','Φεβρουαρίου','Μαρτίου','Απριλίου','Μαΐου','Ιουνίου','Ιουλίου','Αυγούστου','Σεπτεμβρίου','Οκτωβρίου','Νοεμβρίου','Δεκεμβρίου'];
+  const days = ['Κυριακή','Δευτέρα','Τρίτη','Τετάρτη','Πέμπτη','Παρασκευή','Σάββατο'];
+  return `${days[date.getDay()]}, ${date.getDate()} ${months[date.getMonth()]}`;
+}
+
+function formatMonthLabel(year, month) {
+  const months = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  return `${months[month]} ${year}`;
+}
+
+function formatDuration(totalSeconds) {
+  const h = Math.floor(totalSeconds / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+  return { h, m, label: `${h}h ${m}m` };
+}
+
+const PHASES = { STUDY: 'STUDY', BREAK: 'BREAK' };
+
+let timer = {
+  phase: PHASES.STUDY,
+  remaining: state.settings.studyMinutes * 60,
+  total: state.settings.studyMinutes * 60,
+  running: false,
+  sessionCount: 1,
+  lastTick: null,
+  intervalId: null,
+};
+
+function initTimer() {
+  timer.phase = PHASES.STUDY;
+  timer.total = state.settings.studyMinutes * 60;
+  timer.remaining = timer.total;
+  timer.sessionCount = 1;
+  timer.running = false;
+  renderTimer();
+}
+
+function startTimer() {
+  if (timer.running) return;
+  timer.running = true;
+  timer.lastTick = Date.now();
+  timer.intervalId = setInterval(tick, 250);
+  document.getElementById('startBtn').disabled = true;
+  document.getElementById('pauseBtn').disabled = false;
+  renderTimer();
+}
+
+function pauseTimer() {
+  if (!timer.running) return;
+  tick(true);
+  timer.running = false;
+  clearInterval(timer.intervalId);
+  timer.intervalId = null;
+  document.getElementById('startBtn').disabled = false;
+  document.getElementById('pauseBtn').disabled = true;
+  renderTimer();
+}
+
+function restartTimer() {
+  const wasRunning = timer.running;
+  pauseTimer();
+  timer.total = (timer.phase === PHASES.STUDY ? state.settings.studyMinutes : state.settings.breakMinutes) * 60;
+  timer.remaining = timer.total;
+  renderTimer();
+  if (wasRunning) startTimer();
+}
+
+function skipPhase() {
+  const wasRunning = timer.running;
+  if (wasRunning) pauseTimer();
+  advancePhase(false);
+  if (wasRunning) startTimer();
+}
+
+function tick(isPauseCommit = false) {
+  const now = Date.now();
+  const dt = (now - timer.lastTick) / 1000;
+  timer.lastTick = now;
+  if (dt <= 0) return;
+
+  if (timer.phase === PHASES.STUDY) {
+    const key = getLogicalDate();
+    if (!state.history[key]) {
+      state.history[key] = {
+        secondsStudied: 0,
+        goalHours: state.settings.goalHours,
+        sessions: 0,
+      };
+    }
+    state.history[key].secondsStudied += dt;
+    state.history[key].goalHours = state.settings.goalHours;
+  }
+
+  timer.remaining -= dt;
+
+  if (timer.remaining <= 0) {
+    if (timer.phase === PHASES.STUDY) {
+      const key = getLogicalDate();
+      if (!state.history[key]) state.history[key] = { secondsStudied: 0, goalHours: state.settings.goalHours, sessions: 0 };
+      state.history[key].sessions += 1;
+    }
+    saveState();
+    advancePhase(true);
+  } else {
+    if (!isPauseCommit) saveState();
+    renderTimer();
+    renderToday();
+  }
+}
+
+function advancePhase(notify) {
+  if (timer.phase === PHASES.STUDY) {
+    timer.phase = PHASES.BREAK;
+    timer.total = state.settings.breakMinutes * 60;
+    timer.remaining = timer.total;
+    if (notify) notifyEnd('study');
+  } else {
+    timer.phase = PHASES.STUDY;
+    timer.total = state.settings.studyMinutes * 60;
+    timer.remaining = timer.total;
+    timer.sessionCount += 1;
+    if (notify) notifyEnd('break');
+  }
+  renderTimer();
+  renderCalendar();
+  renderToday();
+}
+
+let audioCtx = null;
+function ensureAudio() {
+  if (!audioCtx) {
+    try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
+    catch (e) { return null; }
+  }
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+
+function playChime(type) {
+  const ctx = ensureAudio();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const notes = type === 'study'
+    ? [523.25, 659.25, 783.99]
+    : [392.00, 493.88, 587.33];
+  notes.forEach((freq, i) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0, now + i * 0.12);
+    gain.gain.linearRampToValueAtTime(0.18, now + i * 0.12 + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.12 + 1.4);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now + i * 0.12);
+    osc.stop(now + i * 0.12 + 1.5);
+  });
+}
+
+function notifyEnd(endedPhase) {
+  const msg = endedPhase === 'study'
+    ? '✓ Session complete — break time'
+    : '↻ Break over — back to focus';
+  showToast(msg, endedPhase === 'study' ? 'session-end' : 'break-end');
+  playChime(endedPhase);
+  document.body.classList.remove('flash-session', 'flash-break');
+  void document.body.offsetWidth;
+  document.body.classList.add(endedPhase === 'study' ? 'flash-session' : 'flash-break');
+  if ('Notification' in window && Notification.permission === 'granted') {
+    try { new Notification('focus.', { body: msg, silent: false }); } catch (e) {}
+  }
+}
+
+let toastTimeout;
+function showToast(text, cls = '') {
+  const toast = document.getElementById('toast');
+  toast.textContent = text;
+  toast.className = 'toast show ' + cls;
+  clearTimeout(toastTimeout);
+  toastTimeout = setTimeout(() => toast.classList.remove('show'), 4000);
+}
+
+function pad2(n) { return String(Math.floor(n)).padStart(2, '0'); }
+
+function renderTimer() {
+  const remaining = Math.max(0, timer.remaining);
+  const mm = Math.floor(remaining / 60);
+  const ss = Math.floor(remaining % 60);
+  document.getElementById('timerDisplay').textContent = `${pad2(mm)}:${pad2(ss)}`;
+  document.getElementById('phaseLabel').innerHTML =
+    `<span class="pulse"></span>${timer.phase === PHASES.STUDY ? 'STUDY' : 'BREAK'}`;
+  document.getElementById('sessionCounter').textContent =
+    timer.phase === PHASES.STUDY
+      ? `Session #${timer.sessionCount}`
+      : `Break after session #${timer.sessionCount}`;
+  const card = document.getElementById('timerCard');
+  card.classList.toggle('running', timer.running);
+  card.classList.toggle('break-mode', timer.phase === PHASES.BREAK);
+  const stateTag = timer.running ? (timer.phase === PHASES.STUDY ? '📖' : '☕') : '⏸';
+  document.title = `${stateTag} ${pad2(mm)}:${pad2(ss)} — focus.`;
+}
+
+function renderToday() {
+  const key = getLogicalDate();
+  const day = state.history[key];
+  const seconds = day ? day.secondsStudied : 0;
+  const goalH = state.settings.goalHours;
+  const goalSec = goalH * 3600;
+
+  const d = formatDuration(seconds);
+  document.getElementById('todayTime').innerHTML = `${d.h}<span class="unit">h</span> ${d.m}<span class="unit">m</span>`;
+
+  const status = document.getElementById('goalStatus');
+  const fill = document.getElementById('progressFill');
+  if (goalH <= 0) {
+    status.textContent = 'No goal';
+    status.className = 'goal-status no-goal';
+    fill.style.width = '0%';
+    fill.classList.remove('achieved');
+  } else if (seconds >= goalSec) {
+    status.textContent = '✓ Goal hit';
+    status.className = 'goal-status achieved';
+    fill.style.width = '100%';
+    fill.classList.add('achieved');
+  } else {
+    const pct = Math.min(100, (seconds / goalSec) * 100);
+    status.textContent = `${pct.toFixed(0)}% of ${goalH}h`;
+    status.className = 'goal-status in-progress';
+    fill.style.width = pct + '%';
+    fill.classList.remove('achieved');
+  }
+
+  document.getElementById('statSessions').textContent = day ? day.sessions : 0;
+  document.getElementById('statStreak').textContent = computeStreak();
+  document.getElementById('statWeek').textContent = computeWeekTotal();
+  document.getElementById('dateLabel').textContent = formatDateGreek(new Date()).toUpperCase();
+}
+
+function computeStreak() {
+  let streak = 0;
+  const now = new Date();
+  for (let i = 0; i < 365; i++) {
+    const key = getLogicalDate(new Date(now.getTime() - i * 86400000));
+    const day = state.history[key];
+    if (!day) break;
+    if (day.goalHours > 0 && day.secondsStudied >= day.goalHours * 3600) {
+      streak++;
+    } else {
+      break;
+    }
+  }
+  return streak;
+}
+
+function computeWeekTotal() {
+  let total = 0;
+  const now = new Date();
+  for (let i = 0; i < 7; i++) {
+    const key = getLogicalDate(new Date(now.getTime() - i * 86400000));
+    const day = state.history[key];
+    if (day) total += day.secondsStudied;
+  }
+  return formatDuration(total).h + 'h';
+}
+
+function renderCalendar() {
+  if (!state.calendarMonth) {
+    const today = new Date();
+    state.calendarMonth = { year: today.getFullYear(), month: today.getMonth() };
+  }
+  const { year, month } = state.calendarMonth;
+  document.getElementById('monthLabel').textContent = formatMonthLabel(year, month);
+
+  const grid = document.getElementById('calendarGrid');
+  grid.innerHTML = '';
+
+  ['M','T','W','T','F','S','S'].forEach(n => {
+    const el = document.createElement('div');
+    el.className = 'day-name';
+    el.textContent = n;
+    grid.appendChild(el);
+  });
+
+  const firstDay = new Date(year, month, 1);
+  let startOffset = (firstDay.getDay() + 6) % 7;
+  for (let i = 0; i < startOffset; i++) {
+    const el = document.createElement('div');
+    el.className = 'day-cell empty';
+    grid.appendChild(el);
+  }
+
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const todayKey = getLogicalDate();
+
+  for (let d = 1; d <= daysInMonth; d++) {
+    const m = String(month + 1).padStart(2, '0');
+    const dd = String(d).padStart(2, '0');
+    const key = `${year}-${m}-${dd}`;
+    const cell = document.createElement('div');
+    cell.className = 'day-cell';
+    cell.textContent = d;
+
+    const data = state.history[key];
+    if (data && data.secondsStudied > 0) {
+      cell.classList.add('has-data');
+      const studied = data.secondsStudied;
+      const goalSec = (data.goalHours || 0) * 3600;
+      if (data.goalHours > 0) {
+        if (studied >= goalSec) cell.classList.add('achieved');
+        else cell.classList.add('failed');
+      } else {
+        cell.classList.add('partial');
+      }
+      const fmt = formatDuration(studied);
+      const goalTxt = data.goalHours > 0 ? ` / ${data.goalHours}h goal` : '';
+      cell.title = `${key}: ${fmt.label}${goalTxt}`;
+    }
+
+    if (key === todayKey) cell.classList.add('today');
+    grid.appendChild(cell);
+  }
+}
+
+function renderAll() {
+  renderTimer();
+  renderToday();
+  renderCalendar();
+}
+
+document.getElementById('startBtn').addEventListener('click', () => {
+  ensureAudio();
+  requestNotificationPermissionOnce();
+  startTimer();
+});
+document.getElementById('pauseBtn').addEventListener('click', pauseTimer);
+document.getElementById('restartBtn').addEventListener('click', restartTimer);
+document.getElementById('skipBtn').addEventListener('click', skipPhase);
+
+document.getElementById('prevMonth').addEventListener('click', () => {
+  let { year, month } = state.calendarMonth;
+  month--; if (month < 0) { month = 11; year--; }
+  state.calendarMonth = { year, month };
+  renderCalendar();
+});
+document.getElementById('nextMonth').addEventListener('click', () => {
+  let { year, month } = state.calendarMonth;
+  month++; if (month > 11) { month = 0; year++; }
+  state.calendarMonth = { year, month };
+  renderCalendar();
+});
+
+function bindSetting(id, key, transform) {
+  const el = document.getElementById(id);
+  el.value = state.settings[key];
+  el.addEventListener('change', () => {
+    let v = parseFloat(el.value);
+    if (transform) v = transform(v);
+    if (isNaN(v) || v < 0) { el.value = state.settings[key]; return; }
+    state.settings[key] = v;
+    if (!timer.running) {
+      if (key === 'studyMinutes' && timer.phase === PHASES.STUDY) {
+        timer.total = v * 60; timer.remaining = v * 60;
+      }
+      if (key === 'breakMinutes' && timer.phase === PHASES.BREAK) {
+        timer.total = v * 60; timer.remaining = v * 60;
+      }
+    }
+    const k = getLogicalDate();
+    if (state.history[k]) state.history[k].goalHours = state.settings.goalHours;
+    saveState();
+    renderAll();
+  });
+}
+bindSetting('studyMinutes', 'studyMinutes');
+bindSetting('breakMinutes', 'breakMinutes');
+bindSetting('goalHours', 'goalHours');
+bindSetting('dayStartHour', 'dayStartHour', v => Math.max(0, Math.min(23, Math.floor(v))));
+
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.code === 'Space') {
+    e.preventDefault();
+    if (timer.running) pauseTimer(); else { ensureAudio(); startTimer(); }
+  } else if (e.key.toLowerCase() === 'r') {
+    restartTimer();
+  }
+});
+
+function requestNotificationPermissionOnce() {
+  if (!('Notification' in window)) return;
+  if (Notification.permission === 'default') {
+    try { Notification.requestPermission(); } catch (e) {}
+  }
+}
+
+window.addEventListener('beforeunload', () => {
+  if (timer.running) tick(true);
+  saveState();
+});
+
+setInterval(() => {
+  renderToday();
+  renderCalendar();
+}, 60 * 1000);
+
+initTimer();
+renderAll();
+</script>
+</body>
+</html>
