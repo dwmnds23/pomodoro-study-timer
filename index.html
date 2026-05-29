@@ -307,6 +307,75 @@
     font-family: var(--font-mono); font-size: 9px; text-transform: uppercase;
     letter-spacing: 0.15em; color: var(--text-mute); margin-top: 4px;
   }
+
+  .day-cell.has-data { cursor: pointer; }
+  .day-cell.has-data:hover { transform: scale(1.08); }
+
+  .modal-overlay {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.6);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    display: flex; align-items: center; justify-content: center;
+    opacity: 0; pointer-events: none;
+    transition: opacity 0.2s ease;
+    z-index: 200; padding: 20px;
+  }
+  .modal-overlay.show { opacity: 1; pointer-events: auto; }
+  .modal {
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 32px;
+    max-width: 420px; width: 100%;
+    box-shadow: 0 30px 80px rgba(0,0,0,0.5);
+    transform: scale(0.95);
+    transition: transform 0.2s ease;
+  }
+  .modal-overlay.show .modal { transform: scale(1); }
+  .modal-title {
+    font-family: var(--font-display); font-size: 22px; font-weight: 500;
+    font-style: italic; letter-spacing: -0.01em; margin-bottom: 4px;
+  }
+  .modal-sub {
+    font-family: var(--font-mono); font-size: 11px; color: var(--text-dim);
+    text-transform: uppercase; letter-spacing: 0.15em; margin-bottom: 24px;
+  }
+  .modal-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 20px; }
+  .modal .field input { font-size: 18px; padding: 12px 14px; }
+  .modal-current {
+    background: var(--bg-elev-2);
+    border-radius: 10px; padding: 14px 16px;
+    margin-bottom: 20px;
+    display: flex; justify-content: space-between; align-items: baseline;
+  }
+  .modal-current .label {
+    font-family: var(--font-mono); font-size: 10px; color: var(--text-mute);
+    text-transform: uppercase; letter-spacing: 0.15em;
+  }
+  .modal-current .value {
+    font-family: var(--font-display); font-size: 18px; font-weight: 500;
+  }
+  .modal-actions {
+    display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end;
+    margin-top: 8px;
+  }
+  .modal-actions button { padding: 10px 18px; font-size: 13px; }
+  button.danger {
+    background: var(--danger-bg); color: var(--danger);
+    border-color: rgba(226,92,92,0.3);
+  }
+  button.danger:hover {
+    background: rgba(226,92,92,0.28); border-color: var(--danger);
+  }
+  .modal-warning {
+    font-family: var(--font-display); font-style: italic;
+    font-size: 12px; color: var(--accent);
+    margin-bottom: 16px; padding: 10px 14px;
+    background: rgba(255,158,59,0.08);
+    border-left: 2px solid var(--accent);
+    border-radius: 4px;
+  }
 </style>
 </head>
 <body>
@@ -400,10 +469,43 @@
     </div>
   </div>
 
-  <div class="footnote">Press <span class="kbd">Space</span> to start/pause · <span class="kbd">R</span> to restart</div>
+  <div class="footnote">Press <span class="kbd">Space</span> start/pause · <span class="kbd">R</span> restart · Click on calendar day to edit</div>
 </div>
 
 <div class="toast" id="toast"></div>
+
+<div class="modal-overlay" id="editModal">
+  <div class="modal">
+    <div class="modal-title" id="modalTitle">Edit day</div>
+    <div class="modal-sub" id="modalDate">—</div>
+
+    <div class="modal-current">
+      <span class="label">Currently logged</span>
+      <span class="value" id="modalCurrent">0h 0m</span>
+    </div>
+
+    <div id="modalWarning" class="modal-warning" style="display:none;">
+      ⚠ The timer is running for today. Editing will pause it.
+    </div>
+
+    <div class="modal-row">
+      <div class="field">
+        <label>Hours</label>
+        <input type="number" id="editHours" min="0" max="24" step="1" value="0">
+      </div>
+      <div class="field">
+        <label>Minutes</label>
+        <input type="number" id="editMinutes" min="0" max="59" step="1" value="0">
+      </div>
+    </div>
+
+    <div class="modal-actions">
+      <button class="ghost" id="modalCancel">Cancel</button>
+      <button class="danger" id="modalDelete">Delete</button>
+      <button class="primary" id="modalSave">Save</button>
+    </div>
+  </div>
+</div>
 
 <script>
 const STORAGE_KEY = 'focus_pomodoro_v1';
@@ -766,7 +868,13 @@ function renderCalendar() {
       }
       const fmt = formatDuration(studied);
       const goalTxt = data.goalHours > 0 ? ` / ${data.goalHours}h goal` : '';
-      cell.title = `${key}: ${fmt.label}${goalTxt}`;
+      cell.title = `${key}: ${fmt.label}${goalTxt} — click to edit`;
+      cell.addEventListener('click', () => openEditModal(key));
+    } else {
+      // Allow clicking empty days too, in case user wants to manually add hours
+      cell.title = `${key} — click to add hours`;
+      cell.style.cursor = 'pointer';
+      cell.addEventListener('click', () => openEditModal(key));
     }
 
     if (key === todayKey) cell.classList.add('today');
@@ -779,6 +887,89 @@ function renderAll() {
   renderToday();
   renderCalendar();
 }
+
+let editingKey = null;
+
+function openEditModal(key) {
+  editingKey = key;
+  const data = state.history[key] || { secondsStudied: 0, goalHours: state.settings.goalHours, sessions: 0 };
+  const totalMin = Math.round(data.secondsStudied / 60);
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+
+  document.getElementById('modalDate').textContent = key;
+  document.getElementById('modalCurrent').textContent = `${h}h ${m}m`;
+  document.getElementById('editHours').value = h;
+  document.getElementById('editMinutes').value = m;
+
+  // Warn if editing today while timer is running
+  const isToday = key === getLogicalDate();
+  document.getElementById('modalWarning').style.display =
+    (isToday && timer.running) ? 'block' : 'none';
+
+  document.getElementById('editModal').classList.add('show');
+  setTimeout(() => document.getElementById('editHours').focus(), 100);
+}
+
+function closeEditModal() {
+  document.getElementById('editModal').classList.remove('show');
+  editingKey = null;
+}
+
+function saveEditModal() {
+  if (!editingKey) return;
+  const h = Math.max(0, parseInt(document.getElementById('editHours').value) || 0);
+  const m = Math.max(0, Math.min(59, parseInt(document.getElementById('editMinutes').value) || 0));
+  const totalSeconds = h * 3600 + m * 60;
+
+  // Pause timer if editing today and it's running, so we don't fight with tick()
+  if (editingKey === getLogicalDate() && timer.running) {
+    pauseTimer();
+  }
+
+  if (totalSeconds === 0) {
+    delete state.history[editingKey];
+  } else {
+    const existing = state.history[editingKey] || {};
+    state.history[editingKey] = {
+      secondsStudied: totalSeconds,
+      goalHours: existing.goalHours != null ? existing.goalHours : state.settings.goalHours,
+      sessions: existing.sessions || 0,
+    };
+  }
+  saveState();
+  closeEditModal();
+  renderAll();
+  showToast(`Updated ${editingKey}`);
+}
+
+function deleteEditModal() {
+  if (!editingKey) return;
+  if (editingKey === getLogicalDate() && timer.running) {
+    pauseTimer();
+  }
+  delete state.history[editingKey];
+  saveState();
+  closeEditModal();
+  renderAll();
+  showToast(`Deleted entry for ${editingKey}`);
+}
+
+document.getElementById('modalCancel').addEventListener('click', closeEditModal);
+document.getElementById('modalSave').addEventListener('click', saveEditModal);
+document.getElementById('modalDelete').addEventListener('click', () => {
+  if (confirm('Delete all logged hours for this day?')) {
+    deleteEditModal();
+  }
+});
+document.getElementById('editModal').addEventListener('click', (e) => {
+  if (e.target.id === 'editModal') closeEditModal();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && document.getElementById('editModal').classList.contains('show')) {
+    closeEditModal();
+  }
+});
 
 document.getElementById('startBtn').addEventListener('click', () => {
   ensureAudio();
@@ -831,6 +1022,7 @@ bindSetting('dayStartHour', 'dayStartHour', v => Math.max(0, Math.min(23, Math.f
 
 document.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return;
+  if (document.getElementById('editModal').classList.contains('show')) return;
   if (e.code === 'Space') {
     e.preventDefault();
     if (timer.running) pauseTimer(); else { ensureAudio(); startTimer(); }
@@ -861,3 +1053,4 @@ renderAll();
 </script>
 </body>
 </html>
+
